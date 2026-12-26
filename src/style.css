@@ -520,6 +520,80 @@ button:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
 }
 .chip .checkmark { width: 12px; height: 12px; display: none; }
 .chip.selected .checkmark { display: inline-block; }
+.chip .chip-qty {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--brick);
+  background: rgba(255, 255, 255, 0.5);
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 2px;
+}
+
+/* --- Share quantity row: appears under chips when 2+ people share an item --- */
+.share-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dotted var(--line-dotted);
+}
+.share-row-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--ink-mute);
+  font-weight: 600;
+}
+.share-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.share-entry .share-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.share-entry .share-name {
+  font-weight: 500;
+  color: var(--ink);
+}
+.share-entry .share-stepper {
+  min-height: 26px;
+  min-width: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-mute);
+  border: 1px solid var(--line-strong);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.share-entry .share-stepper:hover {
+  color: var(--brick);
+  border-color: var(--brick-border);
+  background: var(--brick-soft);
+}
+.share-entry .share-qty {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 18px;
+  text-align: center;
+}
 
 /* The "Split equally" action chip — reads as a command, not a selection. */
 .chip-action {

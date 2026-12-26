@@ -10,11 +10,17 @@ export function paiseToRupees(paise) {
   return (paise / 100).toFixed(2);
 }
 
+// True if no one has a positive share of this item.
+function hasNoSharers(item) {
+  const shares = item.shares || {};
+  return !Object.values(shares).some((q) => Number(q) > 0);
+}
+
 // Finds items with no one assigned. Returned so the UI can warn.
 export function findUnassignedItems(items) {
   return items
     .map((it, i) => ({ index: i, item: it }))
-    .filter(({ item }) => !item.sharerIds || item.sharerIds.length === 0);
+    .filter(({ item }) => hasNoSharers(item));
 }
 
 /**
@@ -23,8 +29,10 @@ export function findUnassignedItems(items) {
  * @param {object} bill
  * @param {{id:string,name:string}[]} bill.people
  * @param {string} bill.payerId
- * @param {{name:string, price:number, sharerIds:string[]}[]} bill.items
- *   price is in rupees.
+ * @param {{name:string, price:number, shares:Object<string,number>}[]} bill.items
+ *   price is in rupees. `shares` maps a person id to the number of units they
+ *   consumed. Each sharer's cost = price * (their qty / sum of all qtys).
+ *   A qty of 1 for everyone equals an even split.
  * @param {number} bill.tax        rupees (added)
  * @param {number} bill.tip        rupees (added)
  * @param {number} bill.discount   rupees (subtracted)
@@ -42,18 +50,28 @@ export function computeSplit(bill) {
   const tipPaise = rupeesToPaise(tip);
   const discountPaise = rupeesToPaise(discount);
 
+  // Normalise each item's shares into positive-qty entries. Drop items with
+  // nobody assigned (they're flagged as unassigned above and excluded from
+  // the total).
   const itemsPaise = items
-    .filter((it) => it.sharerIds && it.sharerIds.length > 0)
-    .map((it) => ({ price: rupeesToPaise(it.price), sharerIds: it.sharerIds }));
+    .map((it) => {
+      const entries = Object.entries(it.shares || {})
+        .map(([id, qty]) => [id, Number(qty) || 0])
+        .filter(([, qty]) => qty > 0);
+      return { price: rupeesToPaise(it.price), entries };
+    })
+    .filter((it) => it.entries.length > 0);
 
   const itemsTotalPaise = itemsPaise.reduce((s, it) => s + it.price, 0);
   const totalPaise = itemsTotalPaise + taxPaise + tipPaise - discountPaise;
 
-  // Per-person item subtotal as a float in paise (exact for typical bills).
+  // Per-person item subtotal as a float in paise. Each sharer's chunk of an
+  // item is price * (their qty / total qty) — pro-rata on consumption.
   const subtotal = new Map(people.map((p) => [p.id, 0]));
   for (const it of itemsPaise) {
-    const share = it.price / it.sharerIds.length;
-    for (const sid of it.sharerIds) {
+    const totalQty = it.entries.reduce((s, [, q]) => s + q, 0);
+    for (const [sid, qty] of it.entries) {
+      const share = (it.price * qty) / totalQty;
       subtotal.set(sid, (subtotal.get(sid) ?? 0) + share);
     }
   }

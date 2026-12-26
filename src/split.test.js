@@ -45,8 +45,8 @@ describe("largestRemainderRound", () => {
 describe("findUnassignedItems", () => {
   it("flags items with no sharers", () => {
     const items = [
-      { name: "Pizza", price: 500, sharerIds: ["x"] },
-      { name: "Soda", price: 50, sharerIds: [] },
+      { name: "Pizza", price: 500, shares: { x: 1 } },
+      { name: "Soda", price: 50, shares: {} },
       { name: "Fries", price: 100 },
     ];
     const r = findUnassignedItems(items);
@@ -61,7 +61,7 @@ describe("computeSplit", () => {
     const r = computeSplit({
       people,
       payerId: "a",
-      items: [{ name: "Pizza", price: 300, sharerIds: ["a", "b", "c"] }],
+      items: [{ name: "Pizza", price: 300, shares: { a: 1, b: 1, c: 1 } }],
     });
     expect(r.totalPaise).toBe(30000);
     const owed = Object.fromEntries(r.perPerson.map((p) => [p.id, p.owedPaise]));
@@ -76,8 +76,8 @@ describe("computeSplit", () => {
       people,
       payerId: "a",
       items: [
-        { name: "Pizza", price: 300, sharerIds: ["a", "b", "c"] }, // each: 100
-        { name: "Beer", price: 200, sharerIds: ["a", "b"] }, // each: 100
+        { name: "Pizza", price: 300, shares: { a: 1, b: 1, c: 1 } }, // each: 100
+        { name: "Beer", price: 200, shares: { a: 1, b: 1 } }, // each: 100
       ],
     });
     const owed = Object.fromEntries(r.perPerson.map((p) => [p.id, p.owedPaise]));
@@ -92,8 +92,8 @@ describe("computeSplit", () => {
       people,
       payerId: "a",
       items: [
-        { name: "Dish1", price: 100, sharerIds: ["a"] },
-        { name: "Dish2", price: 300, sharerIds: ["b"] },
+        { name: "Dish1", price: 100, shares: { a: 1 } },
+        { name: "Dish2", price: 300, shares: { b: 1 } },
       ],
       tax: 20, // 5% of 400
       tip: 40, // 10%
@@ -111,8 +111,8 @@ describe("computeSplit", () => {
       people,
       payerId: "a",
       items: [
-        { name: "X", price: 100, sharerIds: ["a"] },
-        { name: "Y", price: 100, sharerIds: ["b"] },
+        { name: "X", price: 100, shares: { a: 1 } },
+        { name: "Y", price: 100, shares: { b: 1 } },
       ],
       discount: 20,
     });
@@ -127,7 +127,7 @@ describe("computeSplit", () => {
       people,
       payerId: "a",
       // 100 / 3 is 33.33... per person
-      items: [{ name: "Thing", price: 100, sharerIds: ["a", "b", "c"] }],
+      items: [{ name: "Thing", price: 100, shares: { a: 1, b: 1, c: 1 } }],
       tax: 0.07, // introduces further rounding pressure
     });
     const sum = r.perPerson.reduce((s, p) => s + p.owedPaise, 0);
@@ -139,8 +139,8 @@ describe("computeSplit", () => {
       people,
       payerId: "a",
       items: [
-        { name: "Mystery", price: 100, sharerIds: [] },
-        { name: "Pizza", price: 300, sharerIds: ["a", "b"] },
+        { name: "Mystery", price: 100, shares: {} },
+        { name: "Pizza", price: 300, shares: { a: 1, b: 1 } },
       ],
     });
     expect(r.unassignedItems).toHaveLength(1);
@@ -153,7 +153,7 @@ describe("computeSplit", () => {
     const r = computeSplit({
       people: [P("a", "Solo")],
       payerId: "a",
-      items: [{ name: "Meal", price: 250, sharerIds: ["a"] }],
+      items: [{ name: "Meal", price: 250, shares: { a: 1 } }],
       tax: 25,
     });
     expect(r.totalPaise).toBe(27500);
@@ -161,13 +161,43 @@ describe("computeSplit", () => {
     expect(r.perPerson[0].isPayer).toBe(true);
   });
 
+  it("pro-rata: 6 parottas at 300, Alice ate 2 and Bob ate 4", () => {
+    // Bob should pay twice as much as Alice (not an even split).
+    const r = computeSplit({
+      people,
+      payerId: "a",
+      items: [{ name: "Parotta", price: 300, shares: { a: 2, b: 4 } }],
+    });
+    const owed = Object.fromEntries(r.perPerson.map((p) => [p.id, p.owedPaise]));
+    expect(owed.a).toBe(10000); // ₹100
+    expect(owed.b).toBe(20000); // ₹200
+    expect(owed.c).toBe(0);
+    expect(owed.a + owed.b + owed.c).toBe(r.totalPaise);
+  });
+
+  it("pro-rata with uneven qtys and tax rounds to the exact total", () => {
+    const r = computeSplit({
+      people,
+      payerId: "a",
+      items: [{ name: "Thali", price: 100, shares: { a: 1, b: 2, c: 3 } }],
+      tax: 0.07,
+    });
+    // Sum must exactly equal totalPaise after largest-remainder rounding.
+    const sum = r.perPerson.reduce((s, p) => s + p.owedPaise, 0);
+    expect(sum).toBe(r.totalPaise);
+    // a:b:c ratio ≈ 1:2:3
+    const owed = Object.fromEntries(r.perPerson.map((p) => [p.id, p.owedPaise]));
+    expect(owed.b).toBeGreaterThan(owed.a);
+    expect(owed.c).toBeGreaterThan(owed.b);
+  });
+
   it("payer-only item: only payer pays for it", () => {
     const r = computeSplit({
       people,
       payerId: "a",
       items: [
-        { name: "Shared", price: 300, sharerIds: ["a", "b", "c"] },
-        { name: "Alice extra", price: 60, sharerIds: ["a"] },
+        { name: "Shared", price: 300, shares: { a: 1, b: 1, c: 1 } },
+        { name: "Alice extra", price: 60, shares: { a: 1 } },
       ],
     });
     const owed = Object.fromEntries(r.perPerson.map((p) => [p.id, p.owedPaise]));
@@ -181,10 +211,10 @@ describe("computeSplit", () => {
       people,
       payerId: "a",
       items: [
-        { name: "a1", price: 123.45, sharerIds: ["a", "b"] },
-        { name: "a2", price: 67.89, sharerIds: ["b", "c"] },
-        { name: "a3", price: 199.0, sharerIds: ["a", "b", "c"] },
-        { name: "a4", price: 10.1, sharerIds: ["a"] },
+        { name: "a1", price: 123.45, shares: { a: 1, b: 1 } },
+        { name: "a2", price: 67.89, shares: { b: 1, c: 1 } },
+        { name: "a3", price: 199.0, shares: { a: 1, b: 1, c: 1 } },
+        { name: "a4", price: 10.1, shares: { a: 1 } },
       ],
       tax: 23.45,
       tip: 15.6,
@@ -201,7 +231,7 @@ describe("formatSummary", () => {
     const r = computeSplit({
       people,
       payerId: "a",
-      items: [{ name: "x", price: 200, sharerIds: ["a", "b"] }],
+      items: [{ name: "x", price: 200, shares: { a: 1, b: 1 } }],
     });
     const text = formatSummary(r, people, "a");
     expect(text).toContain("Paid by: Alice");

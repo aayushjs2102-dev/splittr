@@ -165,19 +165,22 @@ function renderItems() {
       </div>
       <div class="sharers">
         ${state.people
-          .map(
-            (p) =>
-              `<span class="chip ${it.sharerIds.includes(p.id) ? "selected" : ""}" data-pid="${p.id}">
-                ${ICONS.check.replace("<svg ", '<svg class="checkmark" ')}
-                <span class="chip-name">${escapeHtml(p.name || "?")}</span>
-              </span>`
-          )
+          .map((p) => {
+            const qty = (it.shares && it.shares[p.id]) || 0;
+            const selected = qty > 0;
+            return `<span class="chip ${selected ? "selected" : ""}" data-pid="${p.id}">
+              ${ICONS.check.replace("<svg ", '<svg class="checkmark" ')}
+              <span class="chip-name">${escapeHtml(p.name || "?")}</span>
+              ${qty > 1 ? `<span class="chip-qty">×${qty}</span>` : ""}
+            </span>`;
+          })
           .join("")}
         <button type="button" class="chip-action chip-split-all ${allSelected ? "active" : ""}" title="Toggle: select everyone for this item, or clear">
           ${ICONS.users}
           <span>Split equally</span>
         </button>
       </div>
+      ${renderShareSteppers(it, idx)}
     </div>
   `;
     })
@@ -202,10 +205,13 @@ function renderItems() {
       chip.addEventListener("click", () => {
         const pid = chip.dataset.pid;
         const item = state.items[idx];
-        const i = item.sharerIds.indexOf(pid);
-        if (i === -1) item.sharerIds.push(pid);
-        else item.sharerIds.splice(i, 1);
-        chip.classList.toggle("selected");
+        if (!item.shares) item.shares = {};
+        const qty = item.shares[pid] || 0;
+        // Tap chip = toggle selection between 0 and 1. Quantity > 1 is set
+        // explicitly via the steppers below.
+        if (qty > 0) delete item.shares[pid];
+        else item.shares[pid] = 1;
+        renderItems();
         renderResults(computeSplit(state));
       });
     });
@@ -213,14 +219,57 @@ function renderItems() {
     if (splitAll) {
       splitAll.addEventListener("click", () => {
         const item = state.items[idx];
-        item.sharerIds = isItemAllSplit(item)
-          ? []
-          : state.people.map((p) => p.id);
+        if (isItemAllSplit(item)) {
+          item.shares = {};
+        } else {
+          item.shares = Object.fromEntries(state.people.map((p) => [p.id, 1]));
+        }
         renderItems();
         renderResults(computeSplit(state));
       });
     }
+    // Share quantity steppers (only rendered when 2+ people are sharing)
+    el.querySelectorAll(".share-stepper").forEach((stepper) => {
+      const pid = stepper.dataset.pid;
+      const delta = Number(stepper.dataset.delta);
+      stepper.addEventListener("click", () => {
+        const item = state.items[idx];
+        if (!item.shares) item.shares = {};
+        const next = (item.shares[pid] || 0) + delta;
+        if (next < 1) return; // keep >= 1; use the chip to actually deselect
+        if (next > 99) return;
+        item.shares[pid] = next;
+        renderItems();
+        renderResults(computeSplit(state));
+      });
+    });
   });
+}
+
+function renderShareSteppers(item, idx) {
+  const shares = item.shares || {};
+  const active = state.people.filter((p) => (shares[p.id] || 0) > 0);
+  if (active.length < 2) return "";
+  return `
+    <div class="share-row" data-idx="${idx}">
+      <span class="share-row-label">Shares</span>
+      ${active
+        .map((p) => {
+          const c = avatarColor(p.id);
+          const qty = shares[p.id];
+          return `
+            <div class="share-entry" data-pid="${p.id}">
+              <span class="share-dot" style="background:${c.bg}"></span>
+              <span class="share-name">${escapeHtml(p.name || "?")}</span>
+              <button type="button" class="share-stepper" data-pid="${p.id}" data-delta="-1" title="Fewer">−</button>
+              <span class="share-qty">${qty}</span>
+              <button type="button" class="share-stepper" data-pid="${p.id}" data-delta="1" title="More">+</button>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
 }
 
 // Fast path for updating chip names without full re-render.
@@ -315,7 +364,7 @@ function removePerson(id) {
   state.people = state.people.filter((p) => p.id !== id);
   if (state.payerId === id) state.payerId = state.people[0].id;
   for (const it of state.items) {
-    it.sharerIds = it.sharerIds.filter((x) => x !== id);
+    if (it.shares) delete it.shares[id];
   }
   renderPeople();
   renderItems();
@@ -326,7 +375,7 @@ function addItem() {
   state.items.push({
     name: "",
     price: 0,
-    sharerIds: state.people.map((p) => p.id),
+    shares: Object.fromEntries(state.people.map((p) => [p.id, 1])),
   });
   renderItems();
   renderResults(computeSplit(state));
@@ -353,10 +402,13 @@ function toggleTheme() {
 }
 
 function splitAllEqually() {
-  const everyone = state.people.map((p) => p.id);
   const undo = isAllSplitEqually();
   state.items.forEach((item) => {
-    item.sharerIds = undo ? [] : [...everyone];
+    if (undo) {
+      item.shares = {};
+    } else {
+      item.shares = Object.fromEntries(state.people.map((p) => [p.id, 1]));
+    }
   });
   renderItems();
   renderResults(computeSplit(state));
@@ -369,10 +421,12 @@ function isAllSplitEqually() {
   return state.items.every(isItemAllSplit);
 }
 
-// True when this single item has every person in its sharers.
+// True when this single item is split exactly equally — every person has qty 1.
+// (Pro-rata settings where qtys differ don't count as "all equally".)
 function isItemAllSplit(item) {
   if (state.people.length === 0) return false;
-  return state.people.every((p) => item.sharerIds.includes(p.id));
+  const shares = item.shares || {};
+  return state.people.every((p) => shares[p.id] === 1);
 }
 
 function refreshSplitAllActive() {
@@ -454,7 +508,7 @@ function applyScannedBill(parsed) {
   state.items = parsed.items.map((it) => ({
     name: it.name,
     price: it.price,
-    sharerIds: [],
+    shares: {},
   }));
   state.tax = parsed.tax || 0;
   state.tip = parsed.tip || 0;
